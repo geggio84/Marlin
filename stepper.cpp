@@ -30,6 +30,8 @@
 #include "cardreader.h"
 #include "speed_lookuptable.h"
 #include <sys/ioctl.h>
+#include <dirent.h>
+#include <errno.h>
 #include <linux/types.h>
 #include <linux/spi/spidev.h>
 #if defined(DIGIPOTSS_PIN) && DIGIPOTSS_PIN > -1
@@ -175,10 +177,36 @@ void st_wake_up() {
   }
 #endif // ADVANCE
 
+/* Find the bus number of the stepper SPI master ("spiN" under SPI_MASTER_SYSFS_DIR) */
+static int get_spi_bus_nr() {
+	DIR *dir = opendir(SPI_MASTER_SYSFS_DIR);
+	struct dirent *ent;
+	int bus_nr = -1;
+
+	if (dir) {
+		while ((ent = readdir(dir)) != NULL) {
+			if (sscanf(ent->d_name, "spi%d", &bus_nr) == 1)
+				break;
+			bus_nr = -1;
+		}
+		closedir(dir);
+	}
+
+	if (bus_nr < 0) {
+		fprintf(stderr, "SPI master not found in %s, using bus %d\n",
+			SPI_MASTER_SYSFS_DIR, SPI_DEVICE_BUS_NR);
+		bus_nr = SPI_DEVICE_BUS_NR;
+	}
+
+	return bus_nr;
+}
+
 /* Init steppers structs */
 void stepper_setup() {
+	int spi_bus_nr = get_spi_bus_nr();
+
 	/* X stepper driver SPI Config */
-	sprintf(steppers[X_AXIS].spi_device.device,"/dev/spidev%d.%d",SPI_DEVICE_BUS_NR,X_STEPPER_SPI_DEVICE);
+	snprintf(steppers[X_AXIS].spi_device.device,sizeof(steppers[X_AXIS].spi_device.device),"/dev/spidev%d.%d",spi_bus_nr,X_STEPPER_SPI_DEVICE);
 	steppers[X_AXIS].spi_device.mode = 0;
 	steppers[X_AXIS].spi_device.bits = 8;
 	steppers[X_AXIS].spi_device.speed = 100000;
@@ -198,7 +226,7 @@ void stepper_setup() {
 	steppers[X_AXIS].regs.CONFIG = X_CONFIG;
 
 	/* Y stepper driver SPI Config */
-	sprintf(steppers[Y_AXIS].spi_device.device,"/dev/spidev%d.%d",SPI_DEVICE_BUS_NR,Y_STEPPER_SPI_DEVICE);
+	snprintf(steppers[Y_AXIS].spi_device.device,sizeof(steppers[Y_AXIS].spi_device.device),"/dev/spidev%d.%d",spi_bus_nr,Y_STEPPER_SPI_DEVICE);
 	steppers[Y_AXIS].spi_device.mode = 0;
 	steppers[Y_AXIS].spi_device.bits = 8;
 	steppers[Y_AXIS].spi_device.speed = 100000;
@@ -218,7 +246,7 @@ void stepper_setup() {
 	steppers[Y_AXIS].regs.CONFIG = Y_CONFIG;
 
 	/* Z stepper driver SPI Config */
-	sprintf(steppers[Z_AXIS].spi_device.device,"/dev/spidev%d.%d",SPI_DEVICE_BUS_NR,Z_STEPPER_SPI_DEVICE);
+	snprintf(steppers[Z_AXIS].spi_device.device,sizeof(steppers[Z_AXIS].spi_device.device),"/dev/spidev%d.%d",spi_bus_nr,Z_STEPPER_SPI_DEVICE);
 	steppers[Z_AXIS].spi_device.mode = 0;
 	steppers[Z_AXIS].spi_device.bits = 8;
 	steppers[Z_AXIS].spi_device.speed = 100000;
@@ -238,7 +266,7 @@ void stepper_setup() {
 	steppers[Z_AXIS].regs.CONFIG = Z_CONFIG;
 
 	/* E stepper driver SPI Config */
-	sprintf(steppers[E_AXIS].spi_device.device,"/dev/spidev%d.%d",SPI_DEVICE_BUS_NR,E_STEPPER_SPI_DEVICE);
+	snprintf(steppers[E_AXIS].spi_device.device,sizeof(steppers[E_AXIS].spi_device.device),"/dev/spidev%d.%d",spi_bus_nr,E_STEPPER_SPI_DEVICE);
 	steppers[E_AXIS].spi_device.mode = 0;
 	steppers[E_AXIS].spi_device.bits = 8;
 	steppers[E_AXIS].spi_device.speed = 100000;
@@ -263,8 +291,11 @@ void easyspin_setup(easySPIN_stepper *stepper) {
 	int ret = 0;
 
 	stepper->spi_device.spi_fd = open(stepper->spi_device.device, O_RDWR);
-	if (stepper->spi_device.spi_fd < 0)
-		perror("can't open device");
+	if (stepper->spi_device.spi_fd < 0) {
+		fprintf(stderr, "can't open SPI device %s: %s\n",
+			stepper->spi_device.device, strerror(errno));
+		exit(EXIT_FAILURE);
+	}
 
 	/*
 	 * spi mode

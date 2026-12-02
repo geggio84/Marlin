@@ -22,7 +22,11 @@
 // Serial port 0 is still used by the Arduino bootloader regardless of this setting.
 #define SERIAL_PORT "/dev/ttyGS0"
 
-#define SPI_DEVICE_BUS_NR 32766
+// The stepper drivers sit on the bit-banged "spi_gpio" master. Its bus number is
+// assigned dynamically by the kernel, so it is looked up at startup from
+// SPI_MASTER_SYSFS_DIR; SPI_DEVICE_BUS_NR is only used if that lookup fails.
+#define SPI_MASTER_SYSFS_DIR "/sys/devices/platform/spi_gpio/spi_master"
+#define SPI_DEVICE_BUS_NR 2
 #define X_STEPPER_SPI_DEVICE 1
 #define Y_STEPPER_SPI_DEVICE 2
 #define Z_STEPPER_SPI_DEVICE 3
